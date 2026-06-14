@@ -1,0 +1,114 @@
+{
+  "name": "Weekly Analytics Report",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0,
+              "triggerAtDay": 1
+            }
+          ]
+        }
+      },
+      "id": "d1b2c3d4-0004-4000-8000-000000000001",
+      "name": "Weekly Monday 9AM",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.WEBHOOK_API_URL }}/api/weekly-stats",
+        "options": { "timeout": 15000 }
+      },
+      "id": "d1b2c3d4-0004-4000-8000-000000000002",
+      "name": "Fetch Weekly Stats",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "message",
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a business analyst for a news aggregation platform targeting tier-2/3 India.\n\nAnalyse this week's performance data and write a brief executive summary (3-4 bullet points) with insights and recommendations:\n\nData: {{ JSON.stringify($json) }}\n\nReturn JSON:\n{\"summary\": \"...\", \"key_insight\": \"...\", \"recommendation\": \"...\", \"health_score\": X (1-10)}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.4,
+          "maxTokens": 400,
+          "responseFormat": "json_object"
+        }
+      },
+      "id": "d1b2c3d4-0004-4000-8000-000000000003",
+      "name": "AI Weekly Analysis",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [680, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build the weekly report message\nconst stats = $('Fetch Weekly Stats').first().json;\nconst aiItem = $input.first();\n\nlet aiAnalysis = {};\ntry {\n  const content = aiItem.json.message?.content || aiItem.json.text || '{}';\n  aiAnalysis = JSON.parse(content);\n} catch(e) {\n  aiAnalysis = { summary: 'Analysis unavailable', health_score: 5 };\n}\n\nconst healthScore = aiAnalysis.health_score || 5;\nconst healthBar = '█'.repeat(healthScore) + '░'.repeat(10 - healthScore);\n\nlet report = `📊 <b>WEEKLY ANALYTICS REPORT</b>\\n`;\nreport += `📅 Week ending: ${new Date().toISOString().slice(0, 10)}\\n\\n`;\n\nreport += `<b>🎯 Health Score</b>\\n`;\nreport += `${healthBar} ${healthScore}/10\\n\\n`;\n\nreport += `<b>📈 Key Metrics</b>\\n`;\nreport += `• Total digests: ${stats.total_digests || 'N/A'}\\n`;\nreport += `• Total articles: ${stats.total_articles || 'N/A'}\\n`;\nreport += `• Avg quality: ${stats.avg_quality || 'N/A'}\\n`;\nreport += `• Feed uptime: ${stats.feed_uptime || 'N/A'}\\n\\n`;\n\nreport += `<b>🔍 AI Insight</b>\\n`;\nreport += `${aiAnalysis.key_insight || 'No insight available'}\\n\\n`;\n\nreport += `<b>💡 Recommendation</b>\\n`;\nreport += `${aiAnalysis.recommendation || 'No recommendation'}\\n\\n`;\n\nreport += `<b>📝 Summary</b>\\n`;\nreport += `${aiAnalysis.summary || 'No summary'}\\n\\n`;\n\nreport += `🤖 <i>Automated by n8n × Bharat Digest</i>`;\n\nreturn [{ json: { report, healthScore } }];"
+      },
+      "id": "d1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Build Weekly Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.report }}",
+        "additionalFields": { "parse_mode": "HTML" }
+      },
+      "id": "d1b2c3d4-0004-4000-8000-000000000005",
+      "name": "Send Weekly Report",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1120, 300],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Weekly Monday 9AM": {
+      "main": [[{ "node": "Fetch Weekly Stats", "type": "main", "index": 0 }]]
+    },
+    "Fetch Weekly Stats": {
+      "main": [[{ "node": "AI Weekly Analysis", "type": "main", "index": 0 }]]
+    },
+    "AI Weekly Analysis": {
+      "main": [[{ "node": "Build Weekly Report", "type": "main", "index": 0 }]]
+    },
+    "Build Weekly Report": {
+      "main": [[{ "node": "Send Weekly Report", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "analytics" }, { "name": "weekly" }, { "name": "bharat-digest" }],
+  "triggerCount": 1
+}

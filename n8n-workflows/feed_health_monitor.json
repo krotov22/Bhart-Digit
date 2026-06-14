@@ -1,0 +1,165 @@
+{
+  "name": "Feed Health Monitor",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000001",
+      "name": "Daily 7:30 AM Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Define all RSS feeds to check\nconst feeds = [\n  { name: 'NDTV India', url: 'https://feeds.feedburner.com/ndtvnews-india-news' },\n  { name: 'Times of India', url: 'https://timesofindia.indiatimes.com/rssfeedstopstories.cms' },\n  { name: 'The Hindu', url: 'https://www.thehindu.com/news/national/?service=rss' },\n  { name: 'India TV', url: 'https://www.indiatvnews.com/rssnews/india.xml' },\n  { name: 'BBC Hindi', url: 'https://feeds.bbci.co.uk/hindi/rss.xml' },\n  { name: 'Amar Ujala', url: 'https://www.amarujala.com/rss/india-news.xml' },\n  { name: 'Jagran', url: 'https://www.jagran.com/rss/news-national.xml' },\n  { name: 'Navbharat Times', url: 'https://navbharattimes.indiatimes.com/rssfeedstopstories.cms' }\n];\n\nreturn feeds.map(feed => ({ json: feed }));"
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000002",
+      "name": "List All Feeds",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000003",
+      "name": "Check Each Feed",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "timeout": 10000,
+          "redirect": { "redirect": { "followRedirects": true } }
+        }
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000004",
+      "name": "HTTP Health Check",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 300],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Evaluate feed health\nconst item = $input.first();\nconst feedInfo = $('Check Each Feed').first();\nconst startTime = Date.now();\n\nconst isReachable = item.json.statusCode >= 200 && item.json.statusCode < 400;\nconst responseTime = Date.now() - startTime;\nconst hasContent = item.json.data ? item.json.data.length > 100 : false;\n\nlet healthStatus = 'healthy';\nlet alertLevel = 'none';\n\nif (!isReachable) {\n  healthStatus = 'unreachable';\n  alertLevel = 'critical';\n} else if (!hasContent) {\n  healthStatus = 'empty';\n  alertLevel = 'warning';\n} else if (responseTime > 5000) {\n  healthStatus = 'slow';\n  alertLevel = 'warning';\n}\n\nreturn [{\n  json: {\n    source: feedInfo.json.name,\n    url: feedInfo.json.url,\n    status: healthStatus,\n    alertLevel: alertLevel,\n    statusCode: item.json.statusCode || 0,\n    responseTimeMs: responseTime,\n    checkedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000005",
+      "name": "Evaluate Health",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate health report and check for alerts\nconst results = $input.all();\n\nconst healthy = results.filter(r => r.json.alertLevel === 'none');\nconst warnings = results.filter(r => r.json.alertLevel === 'warning');\nconst critical = results.filter(r => r.json.alertLevel === 'critical');\n\nconst now = new Date().toISOString().slice(0, 16);\nlet report = `🏥 <b>FEED HEALTH REPORT</b>\\n📅 ${now}\\n\\n`;\n\nreport += `✅ Healthy: ${healthy.length}/${results.length}\\n`;\nif (warnings.length) report += `⚠️ Warnings: ${warnings.length}\\n`;\nif (critical.length) report += `🔴 Critical: ${critical.length}\\n`;\nreport += `\\n`;\n\nresults.forEach(r => {\n  const icon = r.json.alertLevel === 'none' ? '✅' : r.json.alertLevel === 'warning' ? '⚠️' : '🔴';\n  report += `${icon} <b>${r.json.source}</b>\\n`;\n  report += `   Status: ${r.json.status} | HTTP ${r.json.statusCode} | ${r.json.responseTimeMs}ms\\n`;\n});\n\nconst hasAlerts = warnings.length > 0 || critical.length > 0;\n\nreturn [{\n  json: {\n    report: report,\n    hasAlerts: hasAlerts,\n    totalFeeds: results.length,\n    healthyCount: healthy.length,\n    warningCount: warnings.length,\n    criticalCount: critical.length\n  }\n}];"
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000006",
+      "name": "Generate Health Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "has-alerts",
+              "leftValue": "={{ $json.hasAlerts }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000007",
+      "name": "Has Alerts?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1540, 300]
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.report }}",
+        "additionalFields": { "parse_mode": "HTML" }
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000008",
+      "name": "Alert on Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1760, 200],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.WEBHOOK_API_URL }}/api/feed-health",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000009",
+      "name": "Log Health to API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1760, 440]
+    }
+  ],
+  "connections": {
+    "Daily 7:30 AM Check": {
+      "main": [[{ "node": "List All Feeds", "type": "main", "index": 0 }]]
+    },
+    "List All Feeds": {
+      "main": [[{ "node": "Check Each Feed", "type": "main", "index": 0 }]]
+    },
+    "Check Each Feed": {
+      "main": [
+        [{ "node": "HTTP Health Check", "type": "main", "index": 0 }],
+        [{ "node": "Generate Health Report", "type": "main", "index": 0 }]
+      ]
+    },
+    "HTTP Health Check": {
+      "main": [[{ "node": "Evaluate Health", "type": "main", "index": 0 }]]
+    },
+    "Evaluate Health": {
+      "main": [[{ "node": "Check Each Feed", "type": "main", "index": 0 }]]
+    },
+    "Generate Health Report": {
+      "main": [[{ "node": "Has Alerts?", "type": "main", "index": 0 }]]
+    },
+    "Has Alerts?": {
+      "main": [
+        [{ "node": "Alert on Telegram", "type": "main", "index": 0 }],
+        [{ "node": "Log Health to API", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "monitoring" }, { "name": "bharat-digest" }],
+  "triggerCount": 1
+}

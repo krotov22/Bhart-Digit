@@ -1,0 +1,302 @@
+{
+  "name": "Bharat Daily News Digest",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Daily 8AM Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://feeds.feedburner.com/ndtvnews-india-news",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000002",
+      "name": "Fetch NDTV RSS",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [460, 100]
+    },
+    {
+      "parameters": {
+        "url": "https://timesofindia.indiatimes.com/rssfeedstopstories.cms",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000003",
+      "name": "Fetch TOI RSS",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://www.thehindu.com/news/national/?service=rss",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000004",
+      "name": "Fetch The Hindu RSS",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [460, 500]
+    },
+    {
+      "parameters": {
+        "url": "https://www.indiatvnews.com/rssnews/india.xml",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000005",
+      "name": "Fetch IndiaTV RSS",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1,
+      "position": [460, 700]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Merge all RSS items, deduplicate by URL, sort by date, take top 10\nconst allItems = $input.all();\n\nconst seen = new Set();\nconst unique = [];\n\nfor (const item of allItems) {\n  const url = (item.json.link || item.json.url || '').trim().replace(/\\/$/, '');\n  if (url && !seen.has(url)) {\n    seen.add(url);\n    unique.push({\n      json: {\n        title: item.json.title || 'Untitled',\n        url: url,\n        source: item.json.creator || item.json['dc:creator'] || 'Unknown',\n        published: item.json.pubDate || item.json.isoDate || new Date().toISOString(),\n        content: (item.json['content:encoded'] || item.json.contentSnippet || item.json.description || '').substring(0, 3000),\n        category: item.json.categories ? item.json.categories[0] : 'General'\n      }\n    });\n  }\n}\n\n// Sort by date (newest first) and take top 10\nunique.sort((a, b) => new Date(b.json.published) - new Date(a.json.published));\nreturn unique.slice(0, 10);"
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000006",
+      "name": "Deduplicate & Top 10",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 300]
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000007",
+      "name": "Process Each Article",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [940, 300]
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "message",
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a news summariser for tier-2 Indian town readers. Write in simple, clear English that anyone with a Class 10 education can understand. Avoid jargon.\n\nSummarise this article in exactly 2 sentences:\nTitle: {{ $json.title }}\nContent: {{ $json.content }}\n\nAlso analyse:\n1. Sentiment (positive/negative/neutral)\n2. Topic category (one of: Jobs, Agriculture, Education, Government Schemes, Health, Technology, Local News)\n3. Relevance score (1-10) for tier-2/3 Indian readers\n\nReturn as JSON:\n{\"summary\": \"...\", \"sentiment\": \"...\", \"topic\": \"...\", \"relevance\": X}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 300,
+          "responseFormat": "json_object"
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000008",
+      "name": "AI Summarise & Analyse",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [1160, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse AI response and enrich article data\nconst item = $input.first();\nlet aiResponse = {};\n\ntry {\n  const messageContent = item.json.message?.content || item.json.text || '{}';\n  aiResponse = JSON.parse(messageContent);\n} catch (e) {\n  aiResponse = {\n    summary: 'Summary unavailable.',\n    sentiment: 'neutral',\n    topic: 'Local News',\n    relevance: 5\n  };\n}\n\n// Get the original article data from the batch context\nconst original = $('Process Each Article').first();\n\nreturn [{\n  json: {\n    title: original.json.title,\n    url: original.json.url,\n    source: original.json.source,\n    published: original.json.published,\n    summary: aiResponse.summary || 'Summary unavailable.',\n    sentiment: aiResponse.sentiment || 'neutral',\n    topic: aiResponse.topic || 'Local News',\n    relevance: aiResponse.relevance || 5\n  }\n}];"
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000009",
+      "name": "Parse AI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1380, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build the Telegram digest message\nconst articles = $input.all();\nconst now = new Date().toISOString().slice(0, 10);\n\nlet msg = `🇮🇳 <b>BHARAT DAILY DIGEST</b>\\n📅 ${now}\\n\\n`;\n\nlet sentimentCounts = { positive: 0, negative: 0, neutral: 0 };\nlet topicCounts = {};\n\narticles.forEach((item, i) => {\n  const a = item.json;\n  const sentimentIcon = a.sentiment === 'positive' ? '😊' : a.sentiment === 'negative' ? '😟' : '😐';\n  \n  msg += `<b>${i + 1}. ${a.title}</b>\\n`;\n  msg += `📰 ${a.source} | ${sentimentIcon} ${a.sentiment} | 🎯 ${a.relevance}/10\\n`;\n  msg += `📂 ${a.topic}\\n`;\n  msg += `${a.summary}\\n`;\n  msg += `<a href=\"${a.url}\">Read full article →</a>\\n\\n`;\n  \n  sentimentCounts[a.sentiment] = (sentimentCounts[a.sentiment] || 0) + 1;\n  topicCounts[a.topic] = (topicCounts[a.topic] || 0) + 1;\n});\n\n// Analytics footer\nmsg += `━━━━━━━━━━━━━━━━━━━━\\n`;\nmsg += `📊 <b>Analytics</b>\\n`;\nmsg += `• Articles: ${articles.length}\\n`;\nmsg += `• Sentiment: 😊${sentimentCounts.positive} 😐${sentimentCounts.neutral} 😟${sentimentCounts.negative}\\n`;\nmsg += `• Topics: ${Object.entries(topicCounts).map(([k,v]) => `${k}(${v})`).join(', ')}\\n`;\nmsg += `\\n🤖 <i>Powered by Bharat Digest × n8n</i>`;\n\nreturn [{ json: { message: msg, articleCount: articles.length } }];"
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000010",
+      "name": "Format Digest Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1600, 300]
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.message }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000011",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1820, 200],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.WEBHOOK_API_URL }}/api/log-run",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "article_count",
+              "value": "={{ $json.articleCount }}"
+            },
+            {
+              "name": "run_timestamp",
+              "value": "={{ new Date().toISOString() }}"
+            },
+            {
+              "name": "status",
+              "value": "completed"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000012",
+      "name": "Log Run to API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1820, 460]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "condition-error-check",
+              "leftValue": "={{ $json.articleCount }}",
+              "rightValue": "0",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000013",
+      "name": "Has Articles?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1600, 540]
+    }
+  ],
+  "connections": {
+    "Daily 8AM Trigger": {
+      "main": [
+        [
+          { "node": "Fetch NDTV RSS", "type": "main", "index": 0 },
+          { "node": "Fetch TOI RSS", "type": "main", "index": 0 },
+          { "node": "Fetch The Hindu RSS", "type": "main", "index": 0 },
+          { "node": "Fetch IndiaTV RSS", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "Fetch NDTV RSS": {
+      "main": [
+        [{ "node": "Deduplicate & Top 10", "type": "main", "index": 0 }]
+      ]
+    },
+    "Fetch TOI RSS": {
+      "main": [
+        [{ "node": "Deduplicate & Top 10", "type": "main", "index": 0 }]
+      ]
+    },
+    "Fetch The Hindu RSS": {
+      "main": [
+        [{ "node": "Deduplicate & Top 10", "type": "main", "index": 0 }]
+      ]
+    },
+    "Fetch IndiaTV RSS": {
+      "main": [
+        [{ "node": "Deduplicate & Top 10", "type": "main", "index": 0 }]
+      ]
+    },
+    "Deduplicate & Top 10": {
+      "main": [
+        [{ "node": "Process Each Article", "type": "main", "index": 0 }]
+      ]
+    },
+    "Process Each Article": {
+      "main": [
+        [{ "node": "AI Summarise & Analyse", "type": "main", "index": 0 }],
+        [{ "node": "Format Digest Message", "type": "main", "index": 0 }]
+      ]
+    },
+    "AI Summarise & Analyse": {
+      "main": [
+        [{ "node": "Parse AI Response", "type": "main", "index": 0 }]
+      ]
+    },
+    "Parse AI Response": {
+      "main": [
+        [{ "node": "Process Each Article", "type": "main", "index": 0 }]
+      ]
+    },
+    "Format Digest Message": {
+      "main": [
+        [
+          { "node": "Send to Telegram", "type": "main", "index": 0 },
+          { "node": "Log Run to API", "type": "main", "index": 0 }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [
+    { "name": "bharat-digest" },
+    { "name": "ai-automation" },
+    { "name": "rss" }
+  ],
+  "triggerCount": 1,
+  "pinData": {}
+}

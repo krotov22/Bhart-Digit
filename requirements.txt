@@ -1,0 +1,18 @@
+# Core
+feedparser>=6.0
+google-genai>=0.1.0
+pandas>=2.0
+APScheduler>=3.10
+requests>=2.31
+python-dotenv>=1.0
+streamlit>=1.30
+
+# Dashboard visualisation
+plotly>=5.18
+
+# Analytics
+scipy>=1.11
+
+# Webhook server (for n8n integration)
+fastapi>=0.104
+uvicorn>=0.24

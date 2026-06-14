@@ -1,0 +1,77 @@
+{
+  "workflow_name": "BharatDigestPipeline",
+  "description": "Configurable pipeline for Bharat Daily Digest. Toggle steps on/off, set retries, and adjust order without code changes.",
+  "steps": {
+    "fetch_articles": {
+      "enabled": true,
+      "max_retries": 2,
+      "timeout_seconds": 120,
+      "description": "Fetch articles from 8 RSS feeds"
+    },
+    "store_articles": {
+      "enabled": true,
+      "max_retries": 1,
+      "timeout_seconds": 30,
+      "description": "Save raw articles to SQLite"
+    },
+    "summarise_articles": {
+      "enabled": true,
+      "max_retries": 1,
+      "timeout_seconds": 300,
+      "description": "Generate AI summaries using Gemini"
+    },
+    "ai_analysis": {
+      "enabled": true,
+      "max_retries": 1,
+      "timeout_seconds": 300,
+      "description": "Run sentiment, topic, relevance, and entity analysis"
+    },
+    "quality_scoring": {
+      "enabled": true,
+      "max_retries": 1,
+      "timeout_seconds": 60,
+      "description": "Score summary quality (readability, length compliance)"
+    },
+    "run_analytics": {
+      "enabled": true,
+      "max_retries": 1,
+      "timeout_seconds": 60,
+      "description": "Execute SQL-based analytics queries"
+    },
+    "advanced_analytics": {
+      "enabled": true,
+      "max_retries": 1,
+      "timeout_seconds": 60,
+      "description": "Run advanced SQL analytics (CTEs, window functions)"
+    },
+    "feed_health_check": {
+      "enabled": true,
+      "max_retries": 1,
+      "timeout_seconds": 60,
+      "description": "Log feed health metrics for monitoring"
+    },
+    "format_digest": {
+      "enabled": true,
+      "max_retries": 1,
+      "timeout_seconds": 30,
+      "description": "Format the digest message for Telegram"
+    },
+    "send_telegram": {
+      "enabled": false,
+      "max_retries": 2,
+      "timeout_seconds": 60,
+      "description": "Deliver digest via Telegram Bot API (disabled - no bot token)"
+    },
+    "finalise": {
+      "enabled": true,
+      "max_retries": 1,
+      "timeout_seconds": 10,
+      "description": "Update digest status and close pipeline run"
+    }
+  },
+  "global_settings": {
+    "stop_on_critical_failure": true,
+    "critical_steps": ["fetch_articles", "store_articles"],
+    "log_level": "INFO"
+  }
+}

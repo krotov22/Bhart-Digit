@@ -1,0 +1,135 @@
+{
+  "name": "Content Quality Analyzer",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "analyse-content",
+        "options": {}
+      },
+      "id": "c1b2c3d4-0003-4000-8000-000000000001",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300],
+      "webhookId": "content-quality-webhook"
+    },
+    {
+      "parameters": {
+        "resource": "chat",
+        "operation": "message",
+        "model": {
+          "__rl": true,
+          "value": "gpt-4o-mini",
+          "mode": "list"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a content quality auditor for a news platform targeting tier-2/3 Indian readers.\n\nAnalyse this summary for quality:\nOriginal Title: {{ $json.body.title }}\nSummary: {{ $json.body.summary }}\n\nScore these criteria (0.0 to 1.0 each):\n1. readability - Is it simple enough for Class 10 education?\n2. accuracy - Does the summary capture the title's intent?\n3. brevity - Is it concise (2 sentences max)?\n4. jargon_free - No complex English words or technical terms?\n5. actionable - Does it tell the reader what matters to them?\n\nReturn JSON:\n{\"readability\": X, \"accuracy\": X, \"brevity\": X, \"jargon_free\": X, \"actionable\": X, \"overall\": X, \"feedback\": \"one sentence improvement suggestion\"}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.2,
+          "maxTokens": 250,
+          "responseFormat": "json_object"
+        }
+      },
+      "id": "c1b2c3d4-0003-4000-8000-000000000002",
+      "name": "AI Quality Check",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [460, 300],
+      "credentials": {
+        "openAiApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "OpenAI API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse quality scores and decide if alert needed\nconst item = $input.first();\nconst webhook = $('Webhook Trigger').first();\n\nlet scores = {};\ntry {\n  const content = item.json.message?.content || item.json.text || '{}';\n  scores = JSON.parse(content);\n} catch (e) {\n  scores = { overall: 0.5, feedback: 'Could not parse quality scores' };\n}\n\nconst overall = scores.overall || 0;\nconst needsAlert = overall < 0.5;\n\nreturn [{\n  json: {\n    title: webhook.json.body.title,\n    summary: webhook.json.body.summary,\n    scores: scores,\n    overall: overall,\n    needsAlert: needsAlert,\n    feedback: scores.feedback || 'No feedback',\n    analysedAt: new Date().toISOString()\n  }\n}];"
+      },
+      "id": "c1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Parse Quality Scores",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "low-quality",
+              "leftValue": "={{ $json.needsAlert }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c1b2c3d4-0003-4000-8000-000000000004",
+      "name": "Quality Below Threshold?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "operation": "sendMessage",
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "=⚠️ <b>LOW QUALITY ALERT</b>\n\n📰 {{ $json.title }}\n📝 Score: {{ $json.overall }}/1.0\n💡 {{ $json.feedback }}\n\nScores:\n• Readability: {{ $json.scores.readability }}\n• Accuracy: {{ $json.scores.accuracy }}\n• Brevity: {{ $json.scores.brevity }}\n• Jargon-free: {{ $json.scores.jargon_free }}\n• Actionable: {{ $json.scores.actionable }}",
+        "additionalFields": { "parse_mode": "HTML" }
+      },
+      "id": "c1b2c3d4-0003-4000-8000-000000000005",
+      "name": "Send Quality Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [1120, 200],
+      "credentials": {
+        "telegramApi": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "Telegram Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'analysed', overall: $json.overall, feedback: $json.feedback, scores: $json.scores }) }}",
+        "options": {}
+      },
+      "id": "c1b2c3d4-0003-4000-8000-000000000006",
+      "name": "Respond with Scores",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1120, 440]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [[{ "node": "AI Quality Check", "type": "main", "index": 0 }]]
+    },
+    "AI Quality Check": {
+      "main": [[{ "node": "Parse Quality Scores", "type": "main", "index": 0 }]]
+    },
+    "Parse Quality Scores": {
+      "main": [[{ "node": "Quality Below Threshold?", "type": "main", "index": 0 }]]
+    },
+    "Quality Below Threshold?": {
+      "main": [
+        [{ "node": "Send Quality Alert", "type": "main", "index": 0 }],
+        [{ "node": "Respond with Scores", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "quality" }, { "name": "webhook" }, { "name": "ai-automation" }],
+  "triggerCount": 1
+}
